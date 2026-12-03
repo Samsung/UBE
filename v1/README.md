@@ -4,7 +4,7 @@ This folder is Hugging Face [`tokenizers`](https://github.com/huggingface/tokeni
 v1.0.0-rc.2, the 1.0 release candidate, with the Universal Byte-Level Encoding
 (UBE) from
 [**Universal Byte-Level Encoding: UTF-8/UTF-16 Routing to Reduce Cross-Script
-Token-Budget Disparities**](https://arxiv.org/abs/2610.01984) (NeurIPS 2026).
+Token-Budget Disparities**](https://openreview.net/pdf?id=PYtjaNdYaM) (NeurIPS 2026).
 The repository root holds UBE on `tokenizers` v0.23.3; see the
 [repository README](../README.md).
 

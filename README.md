@@ -1,7 +1,7 @@
 # Tokenizers with Universal Byte-Level Encoding (UBE)
 
 [![NeurIPS 2026](https://img.shields.io/badge/NeurIPS-2026-4b44ce)](https://neurips.cc/virtual/2026/loc/sydney/poster/152902)
-[![arXiv](https://img.shields.io/badge/arXiv-2610.01984-b31b1b)](https://arxiv.org/abs/2610.01984)
+[![Paper](https://img.shields.io/badge/Paper-OpenReview-8c1b13)](https://openreview.net/pdf?id=PYtjaNdYaM)
 [![Project page](https://img.shields.io/badge/Project-Page-1428a0)](https://samsung.github.io/UBE/)
 
 Hyunsik Kim and Youngmoon Jung, Samsung Research
@@ -22,7 +22,7 @@ UTF-16 bytes from a separate alphabet.</em></p>
 This repository is Hugging Face [`tokenizers`](https://github.com/huggingface/tokenizers)
 v0.23.3 with the Universal Byte-Level Encoding (UBE) from
 [**Universal Byte-Level Encoding: UTF-8/UTF-16 Routing to Reduce Cross-Script
-Token-Budget Disparities**](https://arxiv.org/abs/2610.01984) (NeurIPS 2026).
+Token-Budget Disparities**](https://openreview.net/pdf?id=PYtjaNdYaM) (NeurIPS 2026).
 The tokenizer implementation and the paper's FLORES-200, Unicode and MYTE-UBE
 analyses are provided together here. See [paper/](paper/README.md) for the
 analysis scripts, results and reproduction commands.

@@ -1,7 +1,7 @@
 # UBE paper analyses
 
 Analysis code for [**Universal Byte-Level Encoding: UTF-8/UTF-16 Routing to
-Reduce Cross-Script Token-Budget Disparities**](https://arxiv.org/abs/2610.01984)
+Reduce Cross-Script Token-Budget Disparities**](https://openreview.net/pdf?id=PYtjaNdYaM)
 (NeurIPS 2026), by Hyunsik Kim and Youngmoon Jung, Samsung Research.
 
 The tokenizer implementation and usage examples are in the
