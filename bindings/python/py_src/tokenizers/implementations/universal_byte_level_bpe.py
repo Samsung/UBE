@@ -13,9 +13,9 @@ from .base_tokenizer import BaseTokenizer
 class UniversalByteLevelBPETokenizer(BaseTokenizer):
     """UniversalByteLevelBPETokenizer
 
-    Represents a byte-level BPE over the Universal Byte-Level Encoding (UBE): each character is
-    written with its UTF-8 bytes when it has at most two of them, and with the bytes of its
-    UTF-16LE code units otherwise, using a 512-symbol base alphabet.
+    New tokenizers use 384 symbols (ASCII and UTF-16LE). Set `alphabet_size=512` to
+    train the original encoding. For separate vocabulary and merge files, the full
+    set of base symbols identifies the encoding. A saved tokenizer.json records it.
     """
 
     def __init__(
@@ -31,7 +31,11 @@ class UniversalByteLevelBPETokenizer(BaseTokenizer):
         trim_offsets: bool = False,
         use_regex: bool = True,
         max_token_length: Optional[int] = None,
+        *,
+        alphabet_size: Optional[int] = None,
     ):
+        if (vocab is None) != (merges is None):
+            raise ValueError("Provide both vocab and merges to load a tokenizer")
         if vocab is not None and merges is not None:
             tokenizer = Tokenizer(
                 BPE(
@@ -42,8 +46,24 @@ class UniversalByteLevelBPETokenizer(BaseTokenizer):
                     end_of_word_suffix=end_of_word_suffix or "",
                 )
             )
+            # Separate vocab/merges files have no pre-tokenizer tag. Check the actual
+            # atoms, since learned merges and special tokens also count toward vocab size.
+            keys = set(tokenizer.get_vocab())
+            compact = set(pre_tokenizers.UniversalByteLevel.alphabet())
+            if not compact <= keys:
+                raise ValueError("The vocabulary is missing required UBE base symbols")
+            extra = set(pre_tokenizers.UniversalByteLevel.alphabet(512)) - compact
+            # A partial set can also come from single-character special tokens.
+            if keys & extra and not extra <= keys and alphabet_size is None:
+                raise ValueError("Ambiguous UBE alphabet. Check the vocabulary and specify alphabet_size")
+            detected = 512 if extra <= keys else 384
+            if alphabet_size is not None and alphabet_size != detected:
+                raise ValueError(f"The vocabulary uses the {detected}-symbol UBE alphabet")
+            alphabet_size = detected
         else:
             tokenizer = Tokenizer(BPE(dropout=dropout))
+            if alphabet_size is None:
+                alphabet_size = 384
 
         # Check for Unicode normalization first (before everything else)
         normalizers = []
@@ -65,6 +85,7 @@ class UniversalByteLevelBPETokenizer(BaseTokenizer):
             add_prefix_space=add_prefix_space,
             trim_offsets=trim_offsets,
             use_regex=use_regex,
+            alphabet_size=alphabet_size,
         )
         tokenizer.decoder = decoders.UniversalByteLevel()
         post_processor = processors.UniversalByteLevel(trim_offsets=trim_offsets)
@@ -74,6 +95,7 @@ class UniversalByteLevelBPETokenizer(BaseTokenizer):
 
         parameters = {
             "model": "UniversalByteLevelBPE",
+            "alphabet_size": alphabet_size,
             "add_prefix_space": add_prefix_space,
             "lowercase": lowercase,
             "dropout": dropout,
@@ -107,7 +129,7 @@ class UniversalByteLevelBPETokenizer(BaseTokenizer):
             min_frequency=min_frequency,
             show_progress=show_progress,
             special_tokens=special_tokens,
-            initial_alphabet=pre_tokenizers.UniversalByteLevel.alphabet(),
+            initial_alphabet=pre_tokenizers.UniversalByteLevel.alphabet(self._parameters["alphabet_size"]),
             max_token_length=max_token_length,
         )
 

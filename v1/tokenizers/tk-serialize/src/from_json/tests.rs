@@ -295,9 +295,15 @@ fn universal_byte_level_is_an_optional_model_field() {
     ));
     assert!(msg.contains("cannot be both"), "{msg}");
     let msg = read_err(&model(
-        r#""byte_level": false, "universal_byte_level": "yes""#,
+        r#""byte_level": false, "universal_byte_level": 384"#,
     ));
-    assert!(msg.contains("not a boolean"), "{msg}");
+    assert!(msg.contains("Universal byte-level atom"), "{msg}");
+    for invalid in ["387", "512", r#""384""#, r#""yes""#] {
+        let msg = read_err(&model(&format!(
+            r#""byte_level": false, "universal_byte_level": {invalid}"#
+        )));
+        assert!(msg.contains("not a boolean or 384"), "{msg}");
+    }
 }
 
 /// One config per decoder variant, so a field rename fails here rather than silently producing a

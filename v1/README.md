@@ -9,9 +9,9 @@ The repository root holds UBE on `tokenizers` v0.23.3; see the
 [repository README](../README.md).
 
 UBE is a byte representation for byte-level BPE that keeps BPE training and
-merges standard. A character of one or two UTF-8 bytes keeps its UTF-8 bytes; a
-character of three or four UTF-8 bytes is written with the bytes of its UTF-16LE
-code units, at U+E100 + byte, for a 512-symbol base alphabet.
+merges standard. The default alphabet has 384 symbols. ASCII uses 128 entries
+of the GPT-2 byte map. Other characters use UTF-16LE bytes at U+E100 + byte.
+The original 512-symbol alphabet also keeps two-byte UTF-8 characters in UTF-8.
 
 ## Installation
 
@@ -22,7 +22,7 @@ version of its upstream base (`tokenizers` 1.0.0rc2).
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install "git+https://github.com/Samsung/UBE@v0.23.3-ube.2#subdirectory=v1/bindings/python"
+pip install "git+https://github.com/Samsung/UBE@main#subdirectory=v1/bindings/python"
 ```
 
 ## Usage
@@ -55,19 +55,18 @@ cargo run --release --example train_universal_byte_level -- \
 
 Each line of the input files is one training sequence, including its line
 ending, and `--min-frequency` defaults to 2. The example starts from the same
-512-symbol alphabet, with the same default training parameters, as
-`UniversalByteLevelBPETokenizer.train` in the repository root.
+384-symbol alphabet as `UniversalByteLevelBPETokenizer.train` in the repository
+root. Add `--alphabet-size 512` to train the original version. The saved file
+records which encoding to use.
 
 ## What this folder adds
 
-- A `universal_byte_level` flag on the BPE model (`tk-encode`), written as
-  `"universal_byte_level": true` in `tokenizer.json` (`tk-serialize`). The
-  vocabulary is spelled in UBE's 512-symbol alphabet: the 256 byte symbols of
-  byte-level BPE for UTF-8 bytes and U+E100 to U+E1FF for UTF-16LE bytes.
+- A `universal_byte_level` field on the BPE model. `tk-serialize` writes the number
+  `384` for the default encoding and the boolean `true` for the original one.
 - `tk_encode::utils::universal_byte_level`, with the alphabet (`alphabet`) and
   the spelling of text in it (`spell`).
-- Conversion of a `tokenizer.json` with the `UniversalByteLevel` pre-tokenizer
-  of the repository root to that flag (`tk-convert`).
+- Conversion of the root package's `UniversalByteLevel384` and `UniversalByteLevel`
+  pre-tokenizer tags to the corresponding model field (`tk-convert`).
 - UBE training with `tk-train`: the `train_universal_byte_level` example.
 
 For the library's full API, see the upstream

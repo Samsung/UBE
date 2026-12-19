@@ -5,6 +5,7 @@
 use super::writer::Out;
 use tk_encode::pipeline::PipelineModel;
 use tk_encode::tokenizer::Result;
+use tk_encode::utils::universal_byte_level::Alphabet;
 
 pub(super) fn write_model(out: &mut Out, model: &PipelineModel) -> Result<()> {
     match model {
@@ -27,7 +28,10 @@ pub(super) fn write_model(out: &mut Out, model: &PipelineModel) -> Result<()> {
             out.field_bool("byte_level", bpe.is_byte_level());
             // Only when set, so every other BPE keeps the exact spelling it had.
             if bpe.is_universal_byte_level() {
-                out.field_bool("universal_byte_level", true);
+                match config.ube_alphabet {
+                    Alphabet::Compact => out.field_u32("universal_byte_level", 384),
+                    Alphabet::Original => out.field_bool("universal_byte_level", true),
+                }
             }
             write_vocab_object(out, config.vocab.into_iter().collect());
             out.key("merges");

@@ -64,13 +64,37 @@ class TestUniversalByteLevel:
     def test_has_alphabet(self):
         alphabet = UniversalByteLevel.alphabet()
         assert isinstance(alphabet, list)
+        assert len(alphabet) == 384
+        assert len(set(alphabet)) == 384
+        pre = UniversalByteLevel(add_prefix_space=False, use_regex=False)
+        ascii_symbols = pre.pre_tokenize_str("".join(map(chr, range(128))))[0][0]
+        assert set(alphabet) == set(ascii_symbols) | {chr(0xE100 + b) for b in range(256)}
+
+    def test_original_alphabet(self):
+        alphabet = UniversalByteLevel.alphabet(512)
         assert len(alphabet) == 512
         # the UTF-8 half is the ByteLevel alphabet, the UTF-16 half is U+E100..U+E1FF
         assert set(ByteLevel.alphabet()) <= set(alphabet)
         assert {chr(0xE100 + b) for b in range(256)} <= set(alphabet)
 
-    def test_routes_each_character_by_its_utf8_length(self):
-        pretok = UniversalByteLevel(add_prefix_space=False)
+    def test_default_routes_all_non_ascii_to_utf16(self):
+        pre = UniversalByteLevel(add_prefix_space=False)
+        assert pre.alphabet_size == 384
+        assert pre.pre_tokenize_str("Hello naïve") == [("Hello", (0, 5)), ("Ġna\ue1ef\ue100ve", (5, 11))]
+        for size in (384, 512):
+            other = UniversalByteLevel(alphabet_size=size)
+            assert pickle.loads(pickle.dumps(other)).alphabet_size == size
+            state = json.loads(other.__getstate__())
+            assert UniversalByteLevel(**state).alphabet_size == size
+            with pytest.raises(ValueError, match="conflicts"):
+                UniversalByteLevel(**state, alphabet_size=512 if size == 384 else 384)
+        with pytest.raises(ValueError, match="384 or 512"):
+            UniversalByteLevel(alphabet_size=256)
+        with pytest.raises(ValueError, match="384 or 512"):
+            UniversalByteLevel.alphabet(387)
+
+    def test_original_routes_each_character_by_its_utf8_length(self):
+        pretok = UniversalByteLevel(add_prefix_space=False, alphabet_size=512)
         assert pretok.pre_tokenize_str("Hello naïve 中 😀") == [
             ("Hello", (0, 5)),
             ("ĠnaÃ¯ve", (5, 11)),

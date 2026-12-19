@@ -7,7 +7,7 @@
 ``--kind`` names the base alphabet and the model:
 
 * ``ube_unigram`` and ``ube_bpe``: the UBE pre-tokenizer, post-processor and
-  decoder, with the 512 symbols of ``UniversalByteLevel.alphabet()`` as the
+  decoder, with the 512 symbols of ``UniversalByteLevel.alphabet(512)`` as the
   initial alphabet;
 * ``bytelevel_unigram`` and ``bytelevel_bpe``: the ByteLevel pre-tokenizer,
   post-processor and decoder, with the 256 symbols of ``ByteLevel.alphabet()``.
@@ -63,7 +63,7 @@ def base_alphabet(base: str) -> list[str]:
     from tokenizers import pre_tokenizers
 
     if base == "ube":
-        return sorted(pre_tokenizers.UniversalByteLevel.alphabet())
+        return sorted(pre_tokenizers.UniversalByteLevel.alphabet(512))
     return sorted(pre_tokenizers.ByteLevel.alphabet())
 
 
@@ -76,7 +76,7 @@ def build_tokenizer(kind: str):
     tokenizer.normalizer = None
     if base == "ube":
         tokenizer.pre_tokenizer = pre_tokenizers.UniversalByteLevel(
-            add_prefix_space=False, use_regex=True, trim_offsets=False
+            add_prefix_space=False, use_regex=True, trim_offsets=False, alphabet_size=512
         )
         tokenizer.post_processor = processors.UniversalByteLevel(trim_offsets=False)
         tokenizer.decoder = decoders.UniversalByteLevel()

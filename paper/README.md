@@ -69,7 +69,9 @@ by the tokenizer's post-processor are included.
 
 The audit runs the official SCRIPT-BPE and MYTE implementations at pinned
 commits. SCRIPT-BPE runs in its own environment through
-[uv](https://docs.astral.sh/uv/).
+[uv](https://docs.astral.sh/uv/). The audit constructs a tokenizer using the package
+defaults. To reproduce the paper's 512-symbol audit, install the original
+release in a temporary directory and use it for this command only.
 
 ```bash
 git clone https://github.com/tomlimi/MYTE
@@ -77,7 +79,9 @@ git -C MYTE checkout 177299ca7278a3618b8c77588e6dcd3912bad428
 git clone https://github.com/sanderland/script_tok
 git -C script_tok checkout 54a105829f302fe3a3fc5e963f150ba7d839fb53
 
-python scripts/unicode_audit.py --myte-dir MYTE --script-tok-dir script_tok
+audit_pkg=$(mktemp -d)
+python -m pip install --no-deps --target "$audit_pkg" "git+https://github.com/Samsung/UBE@v0.23.3-ube.2#subdirectory=bindings/python"
+PYTHONPATH="$audit_pkg" python scripts/unicode_audit.py --myte-dir MYTE --script-tok-dir script_tok
 ```
 
 The audit downloads the Unicode 17 data files and checks their digests. It then

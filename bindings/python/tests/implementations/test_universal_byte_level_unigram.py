@@ -20,17 +20,19 @@ SPECIAL_TOKENS = ["<s>", "<pad>", "</s>", "<unk>", "<mask>"]
 ROUND_TRIP_TEXTS = CORPUS + ["Unseen: ʕ•ᴥ•ʔ 🧑‍💻 𠀀 \u0301", "Hi 빙고 🩷💚", "ሰላም e\u0301"]
 
 
-@pytest.fixture(scope="module")
-def tokenizer(tmp_path_factory):
+@pytest.fixture(scope="module", params=[384, 512])
+def tokenizer(tmp_path_factory, request):
     tokenizer = Tokenizer(models.Unigram())
-    tokenizer.pre_tokenizer = pre_tokenizers.UniversalByteLevel(add_prefix_space=False, trim_offsets=False)
+    tokenizer.pre_tokenizer = pre_tokenizers.UniversalByteLevel(
+        add_prefix_space=False, trim_offsets=False, alphabet_size=request.param
+    )
     tokenizer.post_processor = processors.UniversalByteLevel(trim_offsets=False)
     tokenizer.decoder = decoders.UniversalByteLevel()
     trainer = trainers.UnigramTrainer(
         vocab_size=700,
         special_tokens=SPECIAL_TOKENS,
         unk_token="<unk>",
-        initial_alphabet=pre_tokenizers.UniversalByteLevel.alphabet(),
+        initial_alphabet=pre_tokenizers.UniversalByteLevel.alphabet(request.param),
         show_progress=False,
     )
     corpus = tmp_path_factory.mktemp("unigram") / "corpus.txt"
@@ -41,8 +43,9 @@ def tokenizer(tmp_path_factory):
 
 class TestUniversalByteLevelUnigram:
     def test_every_base_symbol_is_in_the_vocabulary(self, tokenizer):
-        alphabet = set(pre_tokenizers.UniversalByteLevel.alphabet())
-        assert len(alphabet) == 512
+        size = tokenizer.pre_tokenizer.alphabet_size
+        alphabet = set(pre_tokenizers.UniversalByteLevel.alphabet(size))
+        assert len(alphabet) == size
         assert alphabet.issubset(tokenizer.get_vocab(with_added_tokens=False))
 
     def test_train_encodes_and_decodes(self, tokenizer):

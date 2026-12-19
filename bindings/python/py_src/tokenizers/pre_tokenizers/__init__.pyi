@@ -360,10 +360,8 @@ class UniversalByteLevel(PreTokenizer):
     """
     UniversalByteLevel PreTokenizer
 
-    Universal Byte-Level Encoding (UBE). It splits the input like :class:`ByteLevel`, then writes
-    each character with its UTF-8 bytes when it has at most two of them, and with the bytes of its
-    UTF-16LE code units otherwise. The two cases use disjoint 256-symbol alphabets, so the base
-    alphabet has 512 symbols.
+    Splits input like :class:`ByteLevel`. ASCII uses the GPT-2 byte map. All other
+    characters use UTF-16LE bytes represented by U+E100 through U+E1FF.
 
     Args:
         add_prefix_space (:obj:`bool`, `optional`, defaults to :obj:`True`):
@@ -375,31 +373,38 @@ class UniversalByteLevel(PreTokenizer):
             Set this to :obj:`False` to prevent this `pre_tokenizer` from using
             the GPT2 specific regexp for splitting on whitespace.
 
+        alphabet_size (:obj:`int`, optional, defaults to 384):
+            Use 512 for the original encoding, which keeps two-byte UTF-8 characters in UTF-8.
+
     Example::
 
         >>> from tokenizers.pre_tokenizers import UniversalByteLevel
         >>> pre_tokenizer = UniversalByteLevel(add_prefix_space=False)
-        >>> pre_tokenizer.pre_tokenize_str("Hello naïve")
-        [('Hello', (0, 5)), ('ĠnaÃ¯ve', (5, 11))]
+        >>> len(pre_tokenizer.pre_tokenize_str("é")[0][0])
+        2
     """
     def __new__(
-        cls, /, add_prefix_space: bool = True, trim_offsets: bool = True, use_regex: bool = True, **_kwargs
+        cls,
+        /,
+        add_prefix_space: bool = True,
+        trim_offsets: bool = True,
+        use_regex: bool = True,
+        *,
+        alphabet_size: int | None = None,
+        **_kwargs,
     ) -> UniversalByteLevel: ...
     @property
     def add_prefix_space(self, /) -> bool: ...
     @add_prefix_space.setter
     def add_prefix_space(self, /, add_prefix_space: bool) -> None: ...
     @staticmethod
-    def alphabet() -> list[str]:
+    def alphabet(alphabet_size: int = 384) -> list[str]:
         """
-        Returns the alphabet used by this PreTokenizer.
-
-        The 256 symbols of the UTF-8 bytes, which are those of :class:`ByteLevel`, and the 256
-        symbols U+E100 to U+E1FF of the UTF-16LE bytes: 512 characters in total.
-
-        Returns:
-            :obj:`List[str]`: A list of characters that compose the alphabet
+        Return the initial alphabet for training. Pass the same alphabet_size as
+        the pre-tokenizer (384 by default, or 512 for the original encoding).
         """
+    @property
+    def alphabet_size(self, /) -> int: ...
     @property
     def trim_offsets(self, /) -> bool: ...
     @trim_offsets.setter

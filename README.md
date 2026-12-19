@@ -6,6 +6,21 @@
 
 Hyunsik Kim and Youngmoon Jung, Samsung Research
 
+## What’s New in UBE
+
+The updated UBE covers Unicode with **384 base symbols**, down from 512. That’s a **25% smaller alphabet** with the same input length before subword merging.
+
+On FLORES-200 devtest, the updated UBE also used **fewer English tokens** than UTF-8 byte-level BPE at every vocabulary size we tested.
+
+- **Subword BPE** gains **128 more merge slots** at the same vocabulary size. Across all 204 language–script pairs, the updated UBE used **4.12% fewer tokens** than UTF-8 byte-level BPE at 16K.
+- **Byte-level models** can use **128 fewer embedding rows** before padding. Both versions of UBE used **10.2% fewer input positions** in total than UTF-8 on the same test set.
+
+**New tokenizers use 384 symbols by default.** [Install from `main`](#installation) and try the [runnable example](ube-384/README.md#try-it). Existing 512-symbol `tokenizer.json` files keep their original encoding and token IDs.
+
+[Explore the encoding and all 204 language–script pairs](ube-384/README.md)
+
+---
+
 **News (November 2026):** UBE with Unigram tokenizers: [results](#unigram-tokenizers) and [reproduction scripts](experiments/unigram/README.md).
 
 **UTF-8 where it is compact, UTF-16 where it is not.** Lower cross-script disparity for BPE and Unigram tokenizers,
@@ -29,11 +44,15 @@ analysis scripts, results and reproduction commands.
 
 UBE is a byte representation for byte-level BPE that keeps BPE training and
 merges standard, and an input representation for training byte-level models.
-A character of one or two UTF-8 bytes keeps its UTF-8 bytes; a character of
-three or four UTF-8 bytes is written with the bytes of its UTF-16LE code units.
+The default encoder keeps ASCII as single bytes and writes every other Unicode
+scalar as UTF-16LE bytes. The original encoder also kept two-byte UTF-8
+characters in UTF-8. Both encodings give the same lengths before merging.
 The 3-byte characters of the Basic Multilingual Plane, used by Korean, Chinese,
 Japanese, Indic, Thai, Ethiopic and many other scripts, therefore start from two
 base symbols instead of three, while ASCII keeps exactly the bytes it had.
+
+The paper and the original results below use 512 symbols. See the
+[384-symbol comparison](ube-384/README.md) for measurements with the new default.
 
 | Base symbols per character | 1-byte UTF-8 (ASCII) | 2-byte UTF-8 | 3-byte UTF-8 (BMP) | 4-byte UTF-8 (non-BMP) |
 | :------------------------- | :------------------: | :----------: | :----------------: | :--------------------: |
@@ -194,8 +213,8 @@ same 1 GiB of training text.
 - **Holds with more training text.** With 4 GiB of training text at 32K, the
   reductions are 16.1% for the 39 languages, 10.3% for English and 14.9% for the
   Gini.
-- **No code changes.** The library's Unigram trainer takes UBE's 512 base
-  symbols as its initial alphabet (see
+- **Standard Unigram training.** These runs used the original 512 base
+  symbols as the initial alphabet (see
   [Training a Unigram tokenizer](#training-a-unigram-tokenizer)).
 
 Tokenizers were trained with UBE and with UTF-8 bytes (the 256 symbols of
@@ -236,7 +255,7 @@ version of its upstream base (`tokenizers` 0.23.3).
 ```bash
 python -m venv .venv
 source .venv/bin/activate
-pip install "git+https://github.com/Samsung/UBE@v0.23.3-ube.2#subdirectory=bindings/python"
+pip install "git+https://github.com/Samsung/UBE@main#subdirectory=bindings/python"
 ```
 
 ## Usage
@@ -257,13 +276,20 @@ encoding = tokenizer.encode("Hi 빙고 🩷💚")
 assert tokenizer.decode(encoding.ids) == "Hi 빙고 🩷💚"
 ```
 
-A saved `tokenizer.json` loads with `Tokenizer.from_file`, like any other
-tokenizer.
+`vocab_size` includes base symbols, special tokens and learned merges. The
+384-symbol alphabet leaves 128 more slots for merges than the original at the
+same target size. To train the original version, use
+`UniversalByteLevelBPETokenizer(alphabet_size=512)`.
+
+Use `Tokenizer.from_file("tokenizer.json")` to load either version. Keep the
+tokenizer paired with its trained model. Switching the alphabet changes token
+IDs and requires training a new tokenizer. Install the updated package before
+loading a 384-symbol file, even if the installed package also reports 0.23.3.
 
 ### Training a Unigram tokenizer
 
 The UBE pre-tokenizer, post-processor and decoder also work with the library's
-Unigram model. Pass the 512 base symbols as `initial_alphabet` to keep them all
+Unigram model. Pass the 384 base symbols as `initial_alphabet` to keep them all
 in the vocabulary, including symbols absent from the training corpus.
 
 ```python
@@ -287,8 +313,9 @@ encoding = tokenizer.encode("Hi 빙고 🩷💚")
 assert tokenizer.decode(encoding.ids) == "Hi 빙고 🩷💚"
 ```
 
-For FLORES-200 token counts of such tokenizers, see
-[Unigram tokenizers](#unigram-tokenizers).
+For the original [Unigram experiments](#unigram-tokenizers), set
+`alphabet_size=512` on the pre-tokenizer and pass
+`pre_tokenizers.UniversalByteLevel.alphabet(512)` to the trainer.
 
 ### Decoding parts of a sequence
 
@@ -326,9 +353,10 @@ Transformers, pass the `backend_tokenizer` of a fast tokenizer.
   counterparts. In Rust, the pre-tokenizer and post-processor are
   `tokenizers::pre_tokenizers::universal_byte_level::UniversalByteLevel`, and
   the decoder is `tokenizers::decoders::universal_byte_level::UniversalByteLevel`.
-- `pre_tokenizers.UniversalByteLevel.alphabet()`, the 512 base symbols: the
-  256 byte symbols of `ByteLevel` for UTF-8 bytes and U+E100 to U+E1FF for
-  UTF-16LE bytes.
+- `pre_tokenizers.UniversalByteLevel.alphabet()` returns the 128 ASCII entries
+  of the GPT-2 byte map and U+E100 to U+E1FF for UTF-16LE bytes. In Rust, use
+  `UniversalByteLevel::default()` and `UniversalByteLevel::alphabet()` for 384
+  or `.with_alphabet(Alphabet::Original)` and `Alphabet::Original.symbols()` for 512.
 - `tokenizers.implementations.UniversalByteLevelBPETokenizer`, which trains and
   loads UBE BPE tokenizers.
 - `tokenizers.implementations.UniversalByteLevelDecoding`, which decodes parts
@@ -371,9 +399,8 @@ the same tokenizer; FLORES-200 Gini uses the 203 non-English premiums.
 <details>
 <summary><b>What is UBE in one sentence?</b></summary>
 
-A per-character choice of byte encoding: UTF-8 where it is compact, UTF-16 where it is not, written in two disjoint
-256-symbol alphabets so that decoding is exact. BPE training, merge semantics and the Transformer architecture stay
-standard.
+UBE uses separate symbol sets for ASCII and UTF-16LE bytes, so each three-byte UTF-8 character takes two base
+symbols while BPE training, merge semantics and the Transformer architecture stay standard.
 
 </details>
 
@@ -392,8 +419,9 @@ Chiki and Tifinagh scripts) takes 308.522 tokens on average, against 34.863 for 
 <details>
 <summary><b>What exactly is the routing rule?</b></summary>
 
-A character whose UTF-8 encoding has one or two bytes keeps those bytes. Every other character is written with the
-bytes of its UTF-16LE code units, with no byte-order mark, so a 3-byte BMP character goes from 3 symbols to 2.
+The 384-symbol default keeps ASCII as single bytes. The original 512-symbol version also keeps two-byte UTF-8
+characters in UTF-8. Both use UTF-16LE without a byte-order mark for the remaining characters, so a 3-byte BMP
+character goes from 3 symbols to 2.
 Characters outside the BMP, including many emoji, become surrogate pairs of 4 symbols, as many as in UTF-8, so no
 character starts from more symbols than before. A character is one Unicode scalar value: combining marks and
 zero-width-joiner sequences are routed scalar by scalar, with no normalization. The rule needs no language
@@ -404,9 +432,9 @@ identification and no script table.
 <details>
 <summary><b>How does the decoder know which encoding a symbol came from?</b></summary>
 
-The two paths use disjoint alphabets, so no marker tokens are needed. UTF-8 bytes use the 256 byte symbols of GPT-2's
-byte-level BPE, and UTF-16LE bytes use 256 Private Use Area symbols, U+E100 to U+E1FF. The decoder keeps a byte buffer
-per alphabet and flushes it whenever the alphabet changes. This also works when a learned token spans both alphabets,
+The two paths use disjoint alphabets, so no marker tokens are needed. UBE uses the ASCII entries of the GPT-2
+byte map (the full map for the original version) and 256 Private Use Area symbols, U+E100 to U+E1FF, for
+UTF-16LE bytes. The decoder keeps a byte buffer per alphabet and flushes it whenever the alphabet changes. This also works when a learned token spans both alphabets,
 such as a token that holds a Latin letter and a Korean, Chinese or Japanese character.
 
 </details>
@@ -423,9 +451,10 @@ not for text.
 <details>
 <summary><b>Is decoding exact?</b></summary>
 
-Yes. The paper proves exact round-trip decoding, and all 204 languages in FLORES-200 decode without a failure. An
+Yes. With the original 512-symbol encoding, all 204 languages in FLORES-200 decode without a failure. An
 exhaustive Unicode 17 audit covers every scalar value and the official normalization, grapheme-break and emoji test
 suites, and UBE recovers every input. The audit is included in [`paper/`](paper/README.md).
+The 384-symbol encoding uses the same decoder and represents each non-ASCII character by its UTF-16LE bytes.
 
 </details>
 
@@ -455,8 +484,8 @@ starts from 7 base symbols with UBE, 9 with UTF-8 BBPE and 10 with UTF-16 BBPE16
 <details>
 <summary><b>What changes in BPE training or in the model?</b></summary>
 
-UBE changes the byte representation used to train a new tokenizer. The base alphabet is the 512-symbol union of the
-two byte alphabets; pair counting and merge selection are standard BPE, with no script-aware merge rule. Each tokenizer
+UBE changes the byte representation used to train a new tokenizer. Both 384- and 512-symbol encodings use
+standard BPE pair counting and merge selection, with no script-aware merge rule. Each tokenizer
 is saved as a Hugging Face `tokenizer.json`, and models trained with it use an ordinary Transformer architecture.
 
 </details>

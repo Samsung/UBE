@@ -619,8 +619,10 @@ class TrainTokenizerTest(unittest.TestCase):
 def no_merge_tokenizer(path: Path, base: str) -> Path:
     """A BPE tokenizer without merges, in which every base symbol is one token, and the special token <s>."""
     if base == "ube":
-        alphabet = pre_tokenizers.UniversalByteLevel.alphabet()
-        pre_tokenizer = pre_tokenizers.UniversalByteLevel(add_prefix_space=False, use_regex=True, trim_offsets=False)
+        alphabet = pre_tokenizers.UniversalByteLevel.alphabet(512)
+        pre_tokenizer = pre_tokenizers.UniversalByteLevel(
+            add_prefix_space=False, use_regex=True, trim_offsets=False, alphabet_size=512
+        )
         decoder = decoders.UniversalByteLevel()
     else:
         alphabet = pre_tokenizers.ByteLevel.alphabet()
@@ -789,7 +791,7 @@ class BoundaryTest(unittest.TestCase):
         self.assertIsNone(count("가a", ["x", "y"], "UniversalByteLevel"))
         self.assertIsNone(count("가a", ["xy", "z"], "ByteLevel"))
         tokenizer = Tokenizer(models.BPE(vocab={"a": 0}, merges=[]))
-        tokenizer.pre_tokenizer = pre_tokenizers.UniversalByteLevel(add_prefix_space=False)
+        tokenizer.pre_tokenizer = pre_tokenizers.UniversalByteLevel(add_prefix_space=False, alphabet_size=512)
         path = self.root / "sparse.json"
         tokenizer.save(str(path))
         row = measure_boundaries.measure(path, self.FLORES)["results"]["kor_Hang"]

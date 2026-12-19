@@ -95,6 +95,7 @@ impl<'de> Deserialize<'de> for PreTokenizerWrapper {
             UnicodeScripts,
             FixedLength,
             UniversalByteLevel,
+            UniversalByteLevel384,
         }
 
         #[derive(Deserialize)]
@@ -170,9 +171,11 @@ impl<'de> Deserialize<'de> for PreTokenizerWrapper {
                     EnumType::FixedLength => PreTokenizerWrapper::FixedLength(
                         serde_json::from_value(values).map_err(serde::de::Error::custom)?,
                     ),
-                    EnumType::UniversalByteLevel => PreTokenizerWrapper::UniversalByteLevel(
-                        serde_json::from_value(values).map_err(serde::de::Error::custom)?,
-                    ),
+                    EnumType::UniversalByteLevel | EnumType::UniversalByteLevel384 => {
+                        PreTokenizerWrapper::UniversalByteLevel(
+                            serde_json::from_value(values).map_err(serde::de::Error::custom)?,
+                        )
+                    }
                 }
             }
 

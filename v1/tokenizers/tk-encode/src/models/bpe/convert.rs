@@ -7,7 +7,7 @@ use crate::models::bpe::At;
 use crate::models::bpe::merge_hot_cold_queue::{Entry, MergeQueue, QueueScratch};
 use crate::models::bpe::model::{Atoms, PipelineBPE};
 use crate::models::bpe::tables::{BpeTables, ID_MASK, RANK_MASK};
-use crate::utils::universal_byte_level::routes_to_utf16;
+use crate::utils::universal_byte_level::Alphabet;
 use crate::vocab::bucket_vocab_store::BucketVocabStore;
 
 /// Set only for the few models that decorate their atoms: `end_of_word_suffix` (CLIP, openai-gpt,
@@ -129,17 +129,17 @@ impl<M: SinkMode> SymbolSink<M> {
         }
     }
 
-    /// Pushes `character` as its universal byte-level atoms: its UTF-8 bytes through `utf8` when
-    /// it has at most two, otherwise the bytes of its UTF-16LE code units through `utf16`.
+    /// Pushes a character using the routing rule recorded with the atom tables.
     #[inline(always)]
     fn push_char_universal(
         &mut self,
         tables: &BpeTables,
+        alphabet: Alphabet,
         utf8: &[u32; 256],
         utf16: &[u32; 256],
         character: char,
     ) {
-        if !routes_to_utf16(character) {
+        if !alphabet.routes_to_utf16(character) {
             self.push_char_bytes(tables, utf8, character);
             return;
         }
@@ -224,17 +224,18 @@ impl PipelineBPE {
                     sequence,
                     sink,
                 ),
-                Atoms::UniversalBytes { utf8, utf16 } => {
-                    convert_universal(&self.tables, utf8, utf16, sequence, sink)
-                }
+                Atoms::UniversalBytes {
+                    alphabet,
+                    utf8,
+                    utf16,
+                } => convert_universal(&self.tables, *alphabet, utf8, utf16, sequence, sink),
             }
         }
     }
 }
 
-/// Universal byte-level conversion. Every one of the 512 atoms is in the vocabulary -- the build
-/// refuses a model where one is missing -- so every character converts and there is no unknown
-/// path.
+/// Universal byte-level conversion. Model construction checks every atom in the
+/// selected alphabet, so the encoder can spell any character.
 ///
 /// There is no fold either: a character's atoms are not its UTF-8 bytes, so neither the
 /// codepoint table nor the byte table describes them. A character never has more atoms than UTF-8
@@ -242,13 +243,14 @@ impl PipelineBPE {
 /// than bytes, which is what the callers reserve.
 fn convert_universal<M: SinkMode>(
     tables: &BpeTables,
+    alphabet: Alphabet,
     utf8: &[u32; 256],
     utf16: &[u32; 256],
     sequence: &str,
     sink: &mut SymbolSink<M>,
 ) {
     for character in sequence.chars() {
-        sink.push_char_universal(tables, utf8, utf16, character);
+        sink.push_char_universal(tables, alphabet, utf8, utf16, character);
     }
 }
 
@@ -379,8 +381,10 @@ fn push_unknown<M: SinkMode>(
                 sink.push(tables, *unk);
             }
         }
-        Atoms::UniversalBytes { utf8, utf16 } => {
-            sink.push_char_universal(tables, utf8, utf16, character)
-        }
+        Atoms::UniversalBytes {
+            alphabet,
+            utf8,
+            utf16,
+        } => sink.push_char_universal(tables, *alphabet, utf8, utf16, character),
     }
 }

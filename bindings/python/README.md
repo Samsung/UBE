@@ -28,7 +28,8 @@ If you are interested in the High-level design, you can go check it there.
 
 This build includes Universal Byte-Level Encoding (UBE): `UniversalByteLevel`
 in `pre_tokenizers`, `decoders` and `processors`, and
-`UniversalByteLevelBPETokenizer`. See
+`UniversalByteLevelBPETokenizer`. New training uses 384 symbols by default.
+Pass `alphabet_size=512` for the original encoding. See
 [Samsung/UBE](https://github.com/Samsung/UBE).
 
 ## License
@@ -70,7 +71,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 Then, in a fresh virtual environment:
 
 ```bash
-pip install "git+https://github.com/Samsung/UBE@v0.23.3-ube.2#subdirectory=bindings/python"
+pip install "git+https://github.com/Samsung/UBE@main#subdirectory=bindings/python"
 ```
 
 or, from a clone:

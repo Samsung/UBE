@@ -13,6 +13,7 @@ use crate::models::bpe::tables::BpeTables;
 use crate::pipeline::{self, PipelineToken, Span};
 use crate::tokenizer::Result;
 use crate::utils::byte_level::BYTES_CHAR_LOOKUP;
+use crate::utils::universal_byte_level::Alphabet;
 use crate::utils::word_cache::{Lookup, MAX_INLINE_IDS, ProbeEmit, WordCache};
 use crate::vocab::bucket_vocab_store::{BucketVocabStore, key_and_hash, key_and_hash_readable};
 
@@ -73,9 +74,12 @@ pub(super) enum Atoms {
         unk_token: Option<u32>,
         fuse_unk: bool,
     },
-    /// The 512 atoms of the universal byte-level alphabet: the symbol of each UTF-8 byte and of
-    /// each UTF-16LE byte. See [`universal_byte_level`](crate::utils::universal_byte_level).
-    UniversalBytes { utf8: [u32; 256], utf16: [u32; 256] },
+    /// Both maps share the UTF-16 table. Compact routing uses only the ASCII half of `utf8`.
+    UniversalBytes {
+        alphabet: Alphabet,
+        utf8: [u32; 256],
+        utf16: [u32; 256],
+    },
 }
 
 impl PipelineBPE {
@@ -88,7 +92,7 @@ impl PipelineBPE {
     }
 
     /// True when this model was built with `universal_byte_level`. Its vocabulary stays spelled
-    /// in the 512-atom alphabet, because a token can end inside a UTF-16 code unit and so has no
+    /// in the selected alphabet, because a token can end inside a UTF-16 code unit and so has no
     /// raw bytes of its own; decoding is a two-buffer pass over that spelling.
     pub fn is_universal_byte_level(&self) -> bool {
         matches!(self.atoms, Atoms::UniversalBytes { .. })

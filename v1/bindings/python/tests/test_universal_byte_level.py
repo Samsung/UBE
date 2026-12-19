@@ -3,9 +3,7 @@
 
 """Universal byte-level (UBE) tokenizers.
 
-A character of one or two UTF-8 bytes is spelled with those bytes, in the GPT-2 byte-level alphabet,
-and a longer one with the bytes of its UTF-16LE code units, at U+E100 + byte. A `tokenizer.json`
-written by `tokenizers` 0.x with the `UniversalByteLevel` pre-tokenizer loads here as it is.
+Check the default 384-symbol and original 512-symbol pre-tokenizer tags in 0.x files.
 """
 
 import json
@@ -26,24 +24,29 @@ UTF8_ATOMS = byte_level_alphabet()
 UTF16_ATOMS = [chr(0xE100 + b) for b in range(256)]
 
 
-def spell(text):
+def spell(text, size):
     atoms = []
     for c in text:
         utf8 = c.encode("utf-8")
-        if len(utf8) > 2:
+        if len(utf8) > (1 if size == 384 else 2):
             atoms.extend(UTF16_ATOMS[b] for b in c.encode("utf-16-le"))
         else:
             atoms.extend(UTF8_ATOMS[b] for b in utf8)
     return "".join(atoms)
 
 
+@pytest.fixture(scope="module", params=[384, 512])
+def size(request):
+    return request.param
+
+
 @pytest.fixture(scope="module")
-def ube(tmp_path_factory):
-    """A 0.x UBE file: `<s>`, the 512 atoms, and the merges that spell 中, 文 and 中文."""
+def ube(tmp_path_factory, size):
+    """A 0.x UBE file with `<s>`, all base symbols, and the merges that spell 中, 文 and 中文."""
     vocab = {"<s>": 0}
-    for atom in UTF8_ATOMS + UTF16_ATOMS:
+    for atom in UTF8_ATOMS[: size - 256] + UTF16_ATOMS:
         vocab[atom] = len(vocab)
-    zhong, wen = spell("中"), spell("文")
+    zhong, wen = spell("中", size), spell("文", size)
     merges = [[zhong[0], zhong[1]], [wen[0], wen[1]], [zhong, wen]]
     for left, right in merges:
         vocab[left + right] = len(vocab)
@@ -64,7 +67,7 @@ def ube(tmp_path_factory):
             }
         ],
         "normalizer": None,
-        "pre_tokenizer": {"type": "UniversalByteLevel", **byte_map},
+        "pre_tokenizer": {"type": "UniversalByteLevel384" if size == 384 else "UniversalByteLevel", **byte_map},
         "post_processor": {"type": "UniversalByteLevel", **byte_map},
         "decoder": {"type": "UniversalByteLevel"},
         "model": {
@@ -85,8 +88,8 @@ def ube(tmp_path_factory):
     return Tokenizer.from_file(path)
 
 
-def test_the_alphabet_has_512_atoms():
-    assert len(set(UTF8_ATOMS + UTF16_ATOMS)) == 512
+def test_alphabet_size(size):
+    assert len(set(UTF8_ATOMS[: size - 256] + UTF16_ATOMS)) == size
 
 
 @pytest.mark.parametrize(
@@ -97,8 +100,9 @@ def test_a_character_costs_its_routed_bytes_until_merged(ube, text, atoms):
     assert len(ube.encode(text, add_special_tokens=False).ids) == atoms
 
 
-def test_tokens_are_spelled_in_the_alphabet(ube):
-    assert ube.tokenize("中文 é", add_special_tokens=False) == [spell("中文"), spell(" "), *spell("é")]
+def test_tokens_are_spelled_in_the_alphabet(ube, size):
+    expected = [spell("中文", size), spell(" ", size), *spell("é", size)]
+    assert ube.tokenize("中文 é", add_special_tokens=False) == expected
 
 
 @pytest.mark.parametrize(

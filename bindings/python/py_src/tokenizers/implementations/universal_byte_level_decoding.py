@@ -14,21 +14,22 @@ start of a sequence. ``UniversalByteLevelDecoding`` adds what decoding a part of
 - ``token_texts``: the text accumulated through each token that ends at a character boundary.
 
 The helpers read the base symbols of each token, so they also apply to ``ByteLevel`` tokenizers, whose 256
-symbols are the UTF-8 half of the UBE alphabet.
+symbols form the UTF-8 half of the original 512-symbol UBE alphabet.
 """
 
 import codecs
 from typing import Dict, List, Optional, Sequence, Tuple
 
-from tokenizers import Tokenizer, decoders
+from tokenizers import Tokenizer, decoders, pre_tokenizers
 
 __all__ = ["UniversalByteLevelDecoding"]
 
 # U+E100 + b is the symbol of byte b of a UTF-16LE code unit.
 _UTF16_BASE = 0xE100
 _REPLACEMENT = "�"
-# Code points below U+0800 have at most two UTF-8 bytes, so UBE writes them with their UTF-8 bytes.
-_FIRST_UTF16_ROUTED = 0x0800
+# The original routing keeps two-byte UTF-8 characters. The compact map keeps only ASCII.
+_ORIGINAL_FIRST_UTF16 = 0x0800
+_COMPACT_FIRST_UTF16 = 0x0080
 
 _UTF8, _UTF16, _OTHER = 0, 1, 2
 
@@ -117,6 +118,10 @@ class UniversalByteLevelDecoding:
         self.tokenizer = tokenizer
         self.skip_special_tokens = skip_special_tokens
         self._byte_level = isinstance(tokenizer.decoder, decoders.ByteLevel)
+        pre = tokenizer.pre_tokenizer
+        stages = pre if isinstance(pre, pre_tokenizers.Sequence) else [pre]
+        compact = any(isinstance(p, pre_tokenizers.UniversalByteLevel) and p.alphabet_size == 384 for p in stages)
+        self._first_utf16 = _COMPACT_FIRST_UTF16 if compact else _ORIGINAL_FIRST_UTF16
         self._tokens: Dict[int, Optional[str]] = {}
         self._symbols: Dict[int, Tuple[Tuple[int, int], ...]] = {}
 
@@ -209,10 +214,9 @@ class UniversalByteLevelDecoding:
 
             ends_at_boundary (:obj:`bool`, defaults to :obj:`True`):
                 Whether the slice ends at a character boundary, as at the end of a text. When the slice
-                ends elsewhere and holds only UTF-16LE symbols, the code units are checked instead: UBE writes
-                no code unit below U+0800 and pairs every surrogate. Pairing from the first symbol is preferred
-                when both readings satisfy these rules; otherwise the reading whose first inconsistent unit
-                ends later is used.
+                ends elsewhere and holds only UTF-16LE symbols, alignment is a heuristic. The lowest routed
+                scalar is U+0080 for 384 symbols or U+0800 for 512. Both maps pair surrogates. If both
+                readings are possible, pairing starts at the first symbol.
 
         Returns:
             :obj:`str`: The decoded text.
@@ -232,7 +236,7 @@ class UniversalByteLevelDecoding:
         elif closed or ends_at_boundary:
             starts_at_second_byte = len(run) % 2 == 1
         else:
-            starts_at_second_byte = _second_byte_by_code_units(run)
+            starts_at_second_byte = _second_byte_by_code_units(run, self._first_utf16)
         if not starts_at_second_byte:
             return self.tokenizer.decoder.decode(tokens) if tokens else ""
         first = next(i for i, token in enumerate(tokens) if token)
@@ -265,14 +269,14 @@ class UniversalByteLevelDecoding:
         return texts
 
 
-def _second_byte_by_code_units(run: List[int]) -> bool:
+def _second_byte_by_code_units(run: List[int], first_utf16: int = _ORIGINAL_FIRST_UTF16) -> bool:
     """For bytes of UTF-16LE code units that may start at either byte of a unit, whether pairing them from the
     second byte is the reading that UBE can produce; the first reading is kept when both remain possible."""
 
     def first_impossible(units: List[int]) -> Optional[int]:
         high = False
         for i, unit in enumerate(units):
-            if unit < _FIRST_UTF16_ROUTED:
+            if unit < first_utf16:
                 return i
             if 0xD800 <= unit <= 0xDBFF:
                 if high:

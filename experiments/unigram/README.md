@@ -222,10 +222,10 @@ tokens `<s>`, `<pad>`, `</s>`, `<unk>` and `<mask>`, which take ids 0 to 4.
 | Tokenizer component | UBE | UTF-8 (`ByteLevel`) |
 |---|---|---|
 | Normalizer | none | none |
-| Pre-tokenizer | `UniversalByteLevel(add_prefix_space=False, use_regex=True, trim_offsets=False)` | `ByteLevel(add_prefix_space=False)` |
+| Pre-tokenizer | `UniversalByteLevel(add_prefix_space=False, use_regex=True, trim_offsets=False, alphabet_size=512)` | `ByteLevel(add_prefix_space=False)` |
 | Post-processor | `UniversalByteLevel(trim_offsets=False)` | `ByteLevel(trim_offsets=False)` |
 | Decoder | `UniversalByteLevel()` | `ByteLevel()` |
-| Initial alphabet | `UniversalByteLevel.alphabet()`, 512 symbols | `ByteLevel.alphabet()`, 256 symbols |
+| Initial alphabet | `UniversalByteLevel.alphabet(512)`, 512 symbols | `ByteLevel.alphabet()`, 256 symbols |
 
 Both pre-tokenizers split text with the GPT-2 pattern.
 

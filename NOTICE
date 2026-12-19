@@ -15,6 +15,7 @@ Licenses
 Files added by Samsung Electronics Co., Ltd.
   experiments/ (all files)
   paper/ (all files)
+  ube-384/ (all files)
   bindings/python/py_src/tokenizers/implementations/universal_byte_level_bpe.py
     (adapted from byte_level_bpe.py)
   bindings/python/py_src/tokenizers/implementations/universal_byte_level_decoding.py

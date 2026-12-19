@@ -9,7 +9,8 @@ This module is still experimental, expect the API to change or break.
 If used in a production setting, please pin the version number.
 
 This build reads Universal Byte-Level Encoding (UBE) tokenizers: a `tokenizer.json` with
-`"universal_byte_level": true` on its BPE model, or one written by
+`"universal_byte_level": 384` (default) or `true` (original 512-symbol alphabet)
+on its BPE model, or one written by
 `UniversalByteLevelBPETokenizer` with its default options in the repository root. See the
 [1.0 README](../../README.md).
 
@@ -37,7 +38,7 @@ export PATH="$HOME/.cargo/bin:$PATH"
 Then, in a fresh virtual environment:
 
 ```
-pip install "git+https://github.com/Samsung/UBE@v0.23.3-ube.2#subdirectory=v1/bindings/python"
+pip install "git+https://github.com/Samsung/UBE@main#subdirectory=v1/bindings/python"
 ```
 
 For development, run `uv sync` in this directory of a clone.

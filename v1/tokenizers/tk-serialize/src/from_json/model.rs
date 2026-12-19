@@ -5,18 +5,22 @@ use super::unsupported;
 use crate::json::Json;
 use tk_encode::models::bpe::{BpeConfig, Merges, Vocab};
 use tk_encode::tokenizer::Result;
+use tk_encode::utils::universal_byte_level::Alphabet;
 
 pub(super) fn read_bpe(cfg: &Json<'_>) -> Result<(Vocab, Merges, BpeConfig)> {
     // Stated on the model, not inferred from a `ByteLevel` pre-tokenizer: it describes how the
     // vocabulary is encoded, which is the model's business.
     let byte_level = cfg.need("BPE model", "byte_level", Json::as_bool)?;
-    // The other byte map a vocabulary can be spelled in. Optional, unlike `byte_level`: only a
-    // universal byte-level model spells it, so every other file reads as it always did.
-    let universal_byte_level = match cfg.field("universal_byte_level") {
-        None => false,
-        Some(flag) => flag.as_bool().ok_or_else(|| -> tk_encode::Error {
-            "BPE model's `universal_byte_level` is not a boolean".into()
-        })?,
+    // Legacy files use a boolean. The numeric 384 tag also makes older readers reject
+    // compact models instead of silently treating them as the original encoding.
+    let (universal_byte_level, ube_alphabet) = match cfg.field("universal_byte_level") {
+        None => (false, Alphabet::default()),
+        Some(flag) if flag.number_literal() == Some("384") => (true, Alphabet::Compact),
+        Some(flag) => match flag.as_bool() {
+            Some(true) => (true, Alphabet::Original),
+            Some(false) => (false, Alphabet::default()),
+            None => return Err("BPE model's `universal_byte_level` is not a boolean or 384".into()),
+        },
     };
     let vocab = read_vocab_object(cfg)?;
 
@@ -68,6 +72,7 @@ pub(super) fn read_bpe(cfg: &Json<'_>) -> Result<(Vocab, Merges, BpeConfig)> {
             .unwrap_or_default(),
         byte_level,
         universal_byte_level,
+        ube_alphabet,
         ..BpeConfig::default()
     };
     Ok((vocab, merges, options))

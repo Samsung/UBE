@@ -3,13 +3,8 @@
 
 //! Train a universal byte-level (UBE) BPE tokenizer and write it as a `tokenizer.json`.
 //!
-//! UBE spells a character of one or two UTF-8 bytes with those bytes, in the GPT-2 byte-level
-//! alphabet, and a longer character with the bytes of its UTF-16LE code units, at
-//! `U+E100 + byte`: a base alphabet of 512 symbols. Training is BPE over that spelling. Every line
-//! of the input is split with the GPT-2 pattern, every piece is spelled with
-//! `tk_encode::utils::universal_byte_level::spell`, and the trainer starts from all 512 symbols.
-//! The model is written with `"universal_byte_level": true`, so the file loads, encodes and
-//! decodes like any other `tokenizer.json`.
+//! Each GPT-2 split is spelled with 128 ASCII and 256 UTF-16LE symbols by default.
+//! Use `--alphabet-size 512` for the original routing. The saved model records the choice.
 //!
 //! ```text
 //! cargo run --release --example train_universal_byte_level -- \
@@ -35,17 +30,18 @@ use tk_encode::pipeline::{
 use tk_encode::pre_tokenizers::split::{Split, SplitPattern};
 use tk_encode::tokenizer::SplitDelimiterBehavior;
 use tk_encode::utils::byte_level::GPT2_REGEX_STR;
-use tk_encode::utils::universal_byte_level::{alphabet, spell};
+use tk_encode::utils::universal_byte_level::Alphabet;
 use tk_encode::vocab::bucket_added_vocabulary::{AddedToken, AddedVocabulary};
 use tk_train::{BpeTrainer, Trainer};
 
-const USAGE: &str = "usage: train_universal_byte_level [--vocab-size N] [--min-frequency N] \
+const USAGE: &str = "usage: train_universal_byte_level [--alphabet-size 384|512] [--vocab-size N] [--min-frequency N] \
                      [--special-token TOKEN]... [--max-token-length N] [--output PATH] FILE...";
 
 struct Args {
     files: Vec<PathBuf>,
     output: PathBuf,
     vocab_size: usize,
+    alphabet: Alphabet,
     min_frequency: u64,
     special_tokens: Vec<String>,
     max_token_length: Option<usize>,
@@ -63,12 +59,20 @@ fn parse_args(mut argv: impl Iterator<Item = String>) -> Result<Args, String> {
         files: Vec::new(),
         output: PathBuf::from("tokenizer.json"),
         vocab_size: 30000,
+        alphabet: Alphabet::default(),
         min_frequency: 2,
         special_tokens: Vec::new(),
         max_token_length: None,
     };
     while let Some(arg) = argv.next() {
         match arg.as_str() {
+            "--alphabet-size" => {
+                args.alphabet = match argv.next().as_deref() {
+                    Some("384") => Alphabet::Compact,
+                    Some("512") => Alphabet::Original,
+                    _ => return Err("--alphabet-size must be 384 or 512".into()),
+                };
+            }
             "--vocab-size" => args.vocab_size = number(&arg, argv.next())?,
             "--min-frequency" => args.min_frequency = number(&arg, argv.next())?,
             "--max-token-length" => args.max_token_length = Some(number(&arg, argv.next())?),
@@ -172,7 +176,7 @@ fn train(args: Args) -> tk_encode::Result<()> {
         pre_tokenizer.pre_tokenize(sequence, &mut PreTokenizerScratch::default(), &mut spans)?;
         Ok(spans
             .iter()
-            .map(|span| spell(&sequence[span.range()]))
+            .map(|span| args.alphabet.spell(&sequence[span.range()]))
             .collect())
     };
 
@@ -185,7 +189,7 @@ fn train(args: Args) -> tk_encode::Result<()> {
         .vocab_size(args.vocab_size)
         .min_frequency(args.min_frequency)
         .special_tokens(special_tokens)
-        .initial_alphabet(alphabet().collect::<HashSet<char>>())
+        .initial_alphabet(args.alphabet.symbols().collect::<HashSet<char>>())
         .max_token_length(args.max_token_length)
         .build();
 
@@ -201,6 +205,7 @@ fn train(args: Args) -> tk_encode::Result<()> {
         vocab: vocab.clone(),
         merges,
         universal_byte_level: true,
+        ube_alphabet: args.alphabet,
         ..BpeConfig::default()
     })?;
     let mut added_vocabulary = AddedVocabulary::new();
@@ -233,6 +238,18 @@ fn train(args: Args) -> tk_encode::Result<()> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn alphabet_defaults_to_compact_and_rejects_unknown_sizes() {
+        let parse = |args: &[&str]| parse_args(args.iter().map(|s| s.to_string()));
+        assert_eq!(parse(&["data"]).unwrap().alphabet, Alphabet::Compact);
+        for (size, expected) in [("384", Alphabet::Compact), ("512", Alphabet::Original)] {
+            let args = parse(&["--alphabet-size", size, "data"]).unwrap();
+            assert_eq!(args.alphabet, expected);
+        }
+        assert!(parse(&["--alphabet-size", "387", "data"]).is_err());
+        assert!(parse(&["data", "--alphabet-size"]).is_err());
+    }
 
     #[test]
     fn special_tokens_have_content() {
@@ -299,6 +316,7 @@ mod tests {
                     files: vec![valid.clone(), path.clone()],
                     output: output.clone(),
                     vocab_size: 520,
+                    alphabet: Alphabet::default(),
                     min_frequency: 1,
                     special_tokens: vec!["<s>".into()],
                     max_token_length: None,

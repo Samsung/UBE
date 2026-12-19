@@ -20,7 +20,7 @@ use tk::processors::bert::BertProcessing;
 use tk::processors::byte_level::ByteLevel;
 use tk::processors::roberta::RobertaProcessing;
 use tk::processors::template::{SpecialToken, Template};
-use tk::processors::universal_byte_level::UniversalByteLevel;
+use tk::processors::universal_byte_level::{Alphabet, UniversalByteLevel};
 use tk::processors::PostProcessorWrapper;
 use tk::{Encoding, PostProcessor};
 use tokenizers as tk;
@@ -608,7 +608,9 @@ impl PyUniversalByteLevel {
         use_regex: Option<bool>,
         _kwargs: Option<&Bound<'_, PyDict>>,
     ) -> PyClassInitializer<Self> {
-        let mut universal_byte_level = UniversalByteLevel::default();
+        // Offset trimming is independent of the byte map. Keep its existing JSON tag.
+        let mut universal_byte_level =
+            UniversalByteLevel::default().with_alphabet(Alphabet::Original);
 
         if let Some(aps) = add_prefix_space {
             universal_byte_level = universal_byte_level.add_prefix_space(aps);

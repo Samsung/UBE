@@ -31,7 +31,7 @@ SENTENCES = [
 
 def base_symbol_tokenizer(directory: Path, universal: bool = True) -> Path:
     """A byte-level tokenizer without merges: every base symbol is a token."""
-    tokenizer = UniversalByteLevelBPETokenizer() if universal else ByteLevelBPETokenizer()
+    tokenizer = UniversalByteLevelBPETokenizer(alphabet_size=512) if universal else ByteLevelBPETokenizer()
     tokenizer.train_from_iterator(["x"], vocab_size=512 if universal else 256, show_progress=False)
     path = directory / ("base" if universal else "byte_level") / "tokenizer.json"
     path.parent.mkdir()
@@ -40,7 +40,7 @@ def base_symbol_tokenizer(directory: Path, universal: bool = True) -> Path:
 
 
 def trained_tokenizer(directory: Path) -> Path:
-    tokenizer = UniversalByteLevelBPETokenizer()
+    tokenizer = UniversalByteLevelBPETokenizer(alphabet_size=512)
     tokenizer.train_from_iterator(SENTENCES * 20, vocab_size=600, show_progress=False)
     path = directory / "trained" / "tokenizer.json"
     path.parent.mkdir()

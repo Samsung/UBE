@@ -71,7 +71,7 @@ pub enum ConvertError {
     )]
     MetaspaceDropWhitespaceScheme { scheme: String },
 
-    /// `kind` is the pre-tokenizer's tag: `ByteLevel` or `UniversalByteLevel`, which lower alike.
+    /// `kind` is the tag of a byte-level pre-tokenizer.
     #[error("a `{kind}` pre-tokenizer with `add_prefix_space: true` is not supported")]
     ByteLevelAddPrefixSpace { kind: &'static str },
 
@@ -444,19 +444,25 @@ fn lower_metaspace_pre_tokenizer(root: &mut Map<String, Value>) -> Result<(), Co
 /// What is left is the split it asked for: the GPT-2 regex when `use_regex` (the default), and
 /// nothing at all when not.
 ///
-/// A `UniversalByteLevel` pre-tokenizer says the same two things about another byte map -- a
-/// character of one or two UTF-8 bytes is spelled as those bytes, a longer one as its UTF-16LE
-/// bytes -- and lowers the same way, to `"universal_byte_level": true` and the same split. Its
-/// decoder goes with it: decoding that map is the model's job too, because a character's bytes can
-/// straddle tokens in either encoding.
+/// UBE uses the same split. Its pre-tokenizer tag records which alphabet the model needs.
+/// The model decodes both maps, including characters split across tokens.
 fn lower_byte_level_pre_tokenizer(root: &mut Map<String, Value>) -> Result<(), ConvertError> {
-    lower_byte_map(root, "ByteLevel", "byte_level")?;
-    if lower_byte_map(root, "UniversalByteLevel", "universal_byte_level")?
-        && root
-            .get("decoder")
-            .and_then(|d| d.get("type"))
-            .and_then(Value::as_str)
-            == Some("UniversalByteLevel")
+    lower_byte_map(root, "ByteLevel", "byte_level", Value::Bool(true))?;
+    if (lower_byte_map(
+        root,
+        "UniversalByteLevel384",
+        "universal_byte_level",
+        Value::from(384),
+    )? || lower_byte_map(
+        root,
+        "UniversalByteLevel",
+        "universal_byte_level",
+        Value::Bool(true),
+    )?) && root
+        .get("decoder")
+        .and_then(|d| d.get("type"))
+        .and_then(Value::as_str)
+        == Some("UniversalByteLevel")
     {
         root.insert("decoder".to_string(), Value::Null);
     }
@@ -469,6 +475,7 @@ fn lower_byte_map(
     root: &mut Map<String, Value>,
     kind: &'static str,
     flag: &str,
+    value: Value,
 ) -> Result<bool, ConvertError> {
     let Some(pretok) = root.get_mut("pre_tokenizer") else {
         return Ok(false);
@@ -542,23 +549,14 @@ fn lower_byte_map(
             None => root.remove("pre_tokenizer"),
         };
     }
-    set_model_flag(root, flag, true)?;
-    Ok(true)
-}
 
-/// Set a boolean on the `model` object.
-fn set_model_flag(
-    root: &mut Map<String, Value>,
-    key: &str,
-    value: bool,
-) -> Result<(), ConvertError> {
     let model = root.get_mut("model").ok_or(ConvertError::MissingModel)?;
     let found = kind_of(model);
     model
         .as_object_mut()
         .ok_or(ConvertError::ModelNotObject { found })?
-        .insert(key.to_string(), Value::Bool(value));
-    Ok(())
+        .insert(flag.to_string(), value);
+    Ok(true)
 }
 
 /// Everything the reader requires of a model that a legacy writer left out.
@@ -727,7 +725,7 @@ fn lower_template_node(node: &mut Value) -> Result<(), ConvertError> {
             return Ok(());
         }
         // TODO: depending on how we implement the byte level post processor we might have to re implement that
-        "ByteLevel" | "UniversalByteLevel" => {
+        "ByteLevel" | "UniversalByteLevel" | "UniversalByteLevel384" => {
             *node = Value::Null;
             return Ok(());
         }

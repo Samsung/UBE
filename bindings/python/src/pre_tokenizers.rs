@@ -20,7 +20,7 @@ use tk::pre_tokenizers::metaspace::{Metaspace, PrependScheme};
 use tk::pre_tokenizers::punctuation::Punctuation;
 use tk::pre_tokenizers::split::Split;
 use tk::pre_tokenizers::unicode_scripts::UnicodeScripts;
-use tk::pre_tokenizers::universal_byte_level::UniversalByteLevel;
+use tk::pre_tokenizers::universal_byte_level::{Alphabet, UniversalByteLevel};
 use tk::pre_tokenizers::whitespace::{Whitespace, WhitespaceSplit};
 use tk::pre_tokenizers::PreTokenizerWrapper;
 use tk::tokenizer::Offsets;
@@ -342,12 +342,20 @@ impl PyByteLevel {
     }
 }
 
+fn ube_alphabet(size: usize) -> PyResult<Alphabet> {
+    match size {
+        384 => Ok(Alphabet::Compact),
+        512 => Ok(Alphabet::Original),
+        _ => Err(exceptions::PyValueError::new_err(
+            "alphabet_size must be 384 or 512",
+        )),
+    }
+}
+
 /// UniversalByteLevel PreTokenizer
 ///
-/// Universal Byte-Level Encoding (UBE). It splits the input like :class:`ByteLevel`, then writes
-/// each character with its UTF-8 bytes when it has at most two of them, and with the bytes of its
-/// UTF-16LE code units otherwise. The two cases use disjoint 256-symbol alphabets, so the base
-/// alphabet has 512 symbols.
+/// Splits input like :class:`ByteLevel`. ASCII uses the GPT-2 byte map. All other
+/// characters use UTF-16LE bytes represented by U+E100 through U+E1FF.
 ///
 /// Args:
 ///     add_prefix_space (:obj:`bool`, `optional`, defaults to :obj:`True`):
@@ -359,12 +367,15 @@ impl PyByteLevel {
 ///         Set this to :obj:`False` to prevent this `pre_tokenizer` from using
 ///         the GPT2 specific regexp for splitting on whitespace.
 ///
+///     alphabet_size (:obj:`int`, optional, defaults to 384):
+///         Use 512 for the original encoding, which keeps two-byte UTF-8 characters in UTF-8.
+///
 /// Example::
 ///
 ///     >>> from tokenizers.pre_tokenizers import UniversalByteLevel
 ///     >>> pre_tokenizer = UniversalByteLevel(add_prefix_space=False)
-///     >>> pre_tokenizer.pre_tokenize_str("Hello naïve")
-///     [('Hello', (0, 5)), ('ĠnaÃ¯ve', (5, 11))]
+///     >>> len(pre_tokenizer.pre_tokenize_str("é")[0][0])
+///     2
 ///
 #[pyclass(extends=PyPreTokenizer, module = "tokenizers.pre_tokenizers", name = "UniversalByteLevel")]
 pub struct PyUniversalByteLevel {}
@@ -405,40 +416,76 @@ impl PyUniversalByteLevel {
         setter!(self_, UniversalByteLevel, trim_offsets, trim_offsets)
     }
 
+    #[getter]
+    fn get_alphabet_size(self_: PyRef<Self>) -> usize {
+        match getter!(self_, UniversalByteLevel, alphabet) {
+            Alphabet::Compact => 384,
+            Alphabet::Original => 512,
+        }
+    }
+
     #[new]
     #[pyo3(
-        signature = (add_prefix_space = true, trim_offsets = true, use_regex = true, **_kwargs),
-        text_signature = "(self, add_prefix_space=True, trim_offsets=True, use_regex=True)"
+        signature = (add_prefix_space = true, trim_offsets = true, use_regex = true, *, alphabet_size = None, **_kwargs),
+        text_signature = "(self, add_prefix_space=True, trim_offsets=True, use_regex=True, *, alphabet_size=None)"
     )]
     fn new(
         add_prefix_space: bool,
         trim_offsets: bool,
         use_regex: bool,
+        alphabet_size: Option<usize>,
         _kwargs: Option<&Bound<'_, PyDict>>,
-    ) -> PyClassInitializer<Self> {
-        PyClassInitializer::<PyPreTokenizer>::from(PyPreTokenizer::from(
-            UniversalByteLevel::default()
-                .add_prefix_space(add_prefix_space)
-                .trim_offsets(trim_offsets)
-                .use_regex(use_regex),
-        ))
-        .add_subclass(PyUniversalByteLevel {})
+    ) -> PyResult<PyClassInitializer<Self>> {
+        // Some callers rebuild a pre-tokenizer with **json.loads(pre.__getstate__()).
+        let tag = match _kwargs {
+            Some(kwargs) => kwargs.get_item("type")?,
+            None => None,
+        };
+        let tagged_size = match tag
+            .as_ref()
+            .map(|v| v.extract::<String>())
+            .transpose()?
+            .as_deref()
+        {
+            Some("UniversalByteLevel") => Some(512),
+            Some("UniversalByteLevel384") => Some(384),
+            Some(_) => {
+                return Err(exceptions::PyValueError::new_err(
+                    "Unknown UBE pre-tokenizer type",
+                ))
+            }
+            None => None,
+        };
+        if let (Some(requested), Some(saved)) = (alphabet_size, tagged_size) {
+            if requested != saved {
+                return Err(exceptions::PyValueError::new_err(
+                    "alphabet_size conflicts with saved UBE type",
+                ));
+            }
+        }
+        let alphabet = ube_alphabet(alphabet_size.or(tagged_size).unwrap_or(384))?;
+        Ok(
+            PyClassInitializer::<PyPreTokenizer>::from(PyPreTokenizer::from(
+                UniversalByteLevel::default()
+                    .with_alphabet(alphabet)
+                    .add_prefix_space(add_prefix_space)
+                    .trim_offsets(trim_offsets)
+                    .use_regex(use_regex),
+            ))
+            .add_subclass(PyUniversalByteLevel {}),
+        )
     }
 
-    /// Returns the alphabet used by this PreTokenizer.
-    ///
-    /// The 256 symbols of the UTF-8 bytes, which are those of :class:`ByteLevel`, and the 256
-    /// symbols U+E100 to U+E1FF of the UTF-16LE bytes: 512 characters in total.
-    ///
-    /// Returns:
-    ///     :obj:`List[str]`: A list of characters that compose the alphabet
+    /// Return the initial alphabet for training. Pass the same alphabet_size as
+    /// the pre-tokenizer (384 by default, or 512 for the original encoding).
     #[staticmethod]
-    #[pyo3(text_signature = "()")]
-    fn alphabet() -> Vec<String> {
-        UniversalByteLevel::alphabet()
+    #[pyo3(signature = (alphabet_size = 384))]
+    fn alphabet(alphabet_size: usize) -> PyResult<Vec<String>> {
+        Ok(ube_alphabet(alphabet_size)?
+            .symbols()
             .into_iter()
             .map(|c| c.to_string())
-            .collect()
+            .collect())
     }
 }
 

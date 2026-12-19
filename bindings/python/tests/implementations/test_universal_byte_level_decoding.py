@@ -32,7 +32,7 @@ CORPUS = [
 TEXTS = CORPUS + [
     "Mixed: 中文 text, 😀 emoji, 𠀀 and 🧑‍💻, ཀུན་མཁྱེན། and ᱥᱟᱱᱛᱟᱲᱤ.",
     "前文的内容很长继续生成中文🙂𠜎",
-    "é, ß and Ω stay on UTF-8; ‘quotes’ — and ॐ do not.",
+    "é, ß and Ω in ‘quotes’ — and ॐ.",
 ]
 REPLACEMENT = "�"
 
@@ -48,9 +48,9 @@ def token_sequence(tokens, decoder):
     return tokenizer, [vocab[token] for token in tokens]
 
 
-@pytest.fixture(scope="module")
-def ube():
-    tokenizer = UniversalByteLevelBPETokenizer()
+@pytest.fixture(scope="module", params=[384, 512])
+def ube(request):
+    tokenizer = UniversalByteLevelBPETokenizer(alphabet_size=request.param)
     tokenizer.train_from_iterator(CORPUS * 20, vocab_size=700, show_progress=False)
     return plain(tokenizer)
 
@@ -63,7 +63,7 @@ def byte_level():
 
 
 def symbol_width(char, ube=True):
-    """Base symbols of one character: UTF-8 bytes up to two, else UTF-16LE bytes (UBE)."""
+    """Both UBE alphabets assign the same number of base symbols to each character."""
     utf8 = len(char.encode("utf-8"))
     if not ube or utf8 <= 2:
         return utf8
@@ -164,9 +164,10 @@ class TestUniversalByteLevelDecoding:
                 replaced.add(split_cut(decoding.decode_slice(ids[j:]), text, starts, position))
         assert {0, 1} <= replaced <= {0, 1, 2}
 
-    def test_decode_slice_of_every_symbol_position(self):
-        tokenizer = UniversalByteLevelBPETokenizer()
-        tokenizer.train_from_iterator(["x"], vocab_size=512, show_progress=False)
+    @pytest.mark.parametrize("size", [384, 512])
+    def test_decode_slice_of_every_symbol_position(self, size):
+        tokenizer = UniversalByteLevelBPETokenizer(alphabet_size=size)
+        tokenizer.train_from_iterator(["x"], vocab_size=size, show_progress=False)
         tokenizer = plain(tokenizer)
         decoding = UniversalByteLevelDecoding(tokenizer)
         replaced = set()
@@ -179,8 +180,18 @@ class TestUniversalByteLevelDecoding:
         # a slice that starts at the second byte of a high surrogate also cuts off the low surrogate
         assert replaced == {0, 1, 2}
 
-    def test_decode_slice_with_an_open_end(self):
+    def test_compact_open_slice_allows_two_byte_utf8_characters(self):
         tokenizer = UniversalByteLevelBPETokenizer()
+        tokenizer.train_from_iterator(["x"], vocab_size=384, show_progress=False)
+        tokenizer = plain(tokenizer)
+        ids = tokenizer.encode("éΩ").ids
+        for pre in [tokenizer.pre_tokenizer, pre_tokenizers.Sequence([tokenizer.pre_tokenizer])]:
+            tokenizer.pre_tokenizer = pre
+            decoding = UniversalByteLevelDecoding(tokenizer)
+            assert decoding.decode_slice(ids[:3], ends_at_boundary=False) == "é" + REPLACEMENT
+
+    def test_decode_slice_with_an_open_end(self):
+        tokenizer = UniversalByteLevelBPETokenizer(alphabet_size=512)
         tokenizer.train_from_iterator(["x"], vocab_size=512, show_progress=False)
         tokenizer = plain(tokenizer)
         decoding = UniversalByteLevelDecoding(tokenizer)

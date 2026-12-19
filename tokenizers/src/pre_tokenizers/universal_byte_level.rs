@@ -7,21 +7,16 @@
 
 //! Universal Byte-Level Encoding (UBE).
 //!
-//! UBE writes each character with the bytes of one of two encodings. A character whose UTF-8
-//! form has one or two bytes contributes those bytes, written in the same visible alphabet as
-//! [`ByteLevel`](super::byte_level::ByteLevel). A character of three or four UTF-8 bytes
-//! contributes the bytes of its UTF-16LE code units instead (two bytes, or four for a surrogate
-//! pair), written as `U+E100 + byte` in the Private Use Area:
+//! ASCII uses the first 128 byte values of the GPT-2 byte map. Other characters use their
+//! UTF-16LE bytes, written as `U+E100 + byte`. The original alphabet also routed U+0080 through
+//! U+07FF to the GPT-2 map using UTF-8. Both alphabets use the same decoder.
 //!
 //! ```text
-//!   "A"   U+0041    UTF-8     41           ->  "A"
-//!   "é"   U+00E9    UTF-8     C3 A9        ->  "Ã" "©"
+//!   "A"   U+0041    ASCII     41           ->  "A"
+//!   "é"   U+00E9    UTF-16LE  E9 00        ->  U+E1E9 U+E100
 //!   "中"  U+4E2D    UTF-16LE  2D 4E        ->  U+E12D U+E14E
 //!   "😀"  U+1F600   UTF-16LE  3D D8 00 DE  ->  U+E13D U+E1D8 U+E100 U+E1DE
 //! ```
-//!
-//! The two halves form a 512-symbol base alphabet. The encoding of every byte is given by the half
-//! its symbol belongs to, so no marker symbol is needed, and a merged token may mix both halves.
 use ahash::{AHashMap, AHashSet};
 use std::sync::LazyLock;
 
@@ -30,7 +25,6 @@ use crate::tokenizer::{
     Decoder, Encoding, PostProcessor, PreTokenizedString, PreTokenizer, Result,
     SplitDelimiterBehavior,
 };
-use crate::utils::macro_rules_attribute;
 use crate::utils::SysRegex;
 use serde::{Deserialize, Serialize};
 
@@ -58,22 +52,52 @@ fn char_utf16(c: char) -> Option<u8> {
     (offset < 256).then_some(offset as u8)
 }
 
-/// Whether `c` is written with the bytes of its UTF-16LE code units rather than its UTF-8 bytes.
-fn uses_utf16(c: char) -> bool {
-    c.len_utf8() > 2
+/// The serialized tag specifies the routing rule. Older readers must reject a compact
+/// vocabulary instead of silently encoding two-byte UTF-8 characters with the old rule.
+#[derive(Copy, Clone, Debug, Default, PartialEq, Eq, Serialize, Deserialize)]
+pub enum Alphabet {
+    #[default]
+    #[serde(rename = "UniversalByteLevel384")]
+    Compact,
+    #[serde(rename = "UniversalByteLevel")]
+    Original,
+}
+
+impl Alphabet {
+    fn uses_utf16(self, c: char) -> bool {
+        match self {
+            Self::Compact => !c.is_ascii(),
+            Self::Original => c.len_utf8() > 2,
+        }
+    }
+
+    /// The base symbols to pass to a trainer for this routing rule.
+    pub fn symbols(self) -> AHashSet<char> {
+        let byte_count = match self {
+            Self::Compact => 128,
+            Self::Original => 256,
+        };
+        (0..=255u8)
+            .take(byte_count)
+            .map(|byte| UTF8_CHAR[&byte])
+            .chain((0..=255u8).map(utf16_char))
+            .collect()
+    }
 }
 
 fn default_true() -> bool {
     true
 }
 
-#[derive(Copy, Clone, Debug, PartialEq, Eq)]
+#[derive(Copy, Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 /// Pre-tokenizer, decoder and post-processor for Universal Byte-Level Encoding.
 ///
-/// Its fields have the same meaning as in [`ByteLevel`](super::byte_level::ByteLevel).
-#[macro_rules_attribute(impl_serde_type!)]
+/// Defaults to 384 symbols. Use [`Alphabet::Original`] for the 512-symbol encoding.
 #[non_exhaustive]
 pub struct UniversalByteLevel {
+    /// Routing rule used when encoding text.
+    #[serde(rename = "type")]
+    pub alphabet: Alphabet,
     /// Whether to add a leading space to the first word.
     pub add_prefix_space: bool,
     /// Whether the post processing step should trim offsets to avoid including whitespaces.
@@ -85,30 +109,29 @@ pub struct UniversalByteLevel {
 
 impl Default for UniversalByteLevel {
     fn default() -> Self {
-        Self {
-            add_prefix_space: true,
-            trim_offsets: true,
-            use_regex: true,
-        }
+        Self::new(true, true, true)
     }
 }
 
 impl UniversalByteLevel {
     pub fn new(add_prefix_space: bool, trim_offsets: bool, use_regex: bool) -> Self {
         Self {
+            alphabet: Alphabet::default(),
             add_prefix_space,
             trim_offsets,
             use_regex,
         }
     }
 
-    /// The 512 base symbols: the 256 of the UTF-8 half and the 256 of the UTF-16 half.
+    /// The 384 default symbols. For an explicit mode, use [`Alphabet::symbols`].
     pub fn alphabet() -> AHashSet<char> {
-        UTF8_CHAR
-            .values()
-            .copied()
-            .chain((0..=255u8).map(utf16_char))
-            .collect()
+        Alphabet::default().symbols()
+    }
+
+    #[must_use]
+    pub fn with_alphabet(mut self, alphabet: Alphabet) -> Self {
+        self.alphabet = alphabet;
+        self
     }
 
     #[must_use]
@@ -151,7 +174,7 @@ impl PreTokenizer for UniversalByteLevel {
             for c in s.chars() {
                 // The first symbol replaces the character; every following one is an insertion,
                 // so all of them keep the offsets of the original character.
-                if uses_utf16(c) {
+                if self.alphabet.uses_utf16(c) {
                     let mut units = [0u16; 2];
                     let bytes = c
                         .encode_utf16(&mut units)
@@ -277,13 +300,33 @@ mod tests {
     }
 
     #[test]
-    fn alphabet_has_512_symbols() {
-        assert_eq!(UniversalByteLevel::alphabet().len(), 512);
+    fn compact_alphabet_routes_every_non_ascii_scalar_to_utf16() {
+        let ube = UniversalByteLevel::new(false, false, false);
+        let symbols = UniversalByteLevel::alphabet();
+        assert_eq!(symbols.len(), 384);
+        assert_eq!(Alphabet::Original.symbols().len(), 512);
+        for byte in 0..=255u8 {
+            assert_eq!(symbols.contains(&UTF8_CHAR[&byte]), byte.is_ascii());
+            assert!(symbols.contains(&utf16_char(byte)));
+        }
+        let text = "Aé中😀";
+        let encoded = &splits(&ube, text)[0].0;
+        assert_eq!(
+            encoded,
+            "A\u{E1E9}\u{E100}\u{E12D}\u{E14E}\u{E13D}\u{E1D8}\u{E100}\u{E1DE}"
+        );
+        assert_eq!(
+            ube.decode(encoded.chars().map(String::from).collect())
+                .unwrap(),
+            text
+        );
     }
 
     #[test]
-    fn routes_each_character_by_its_utf8_length() {
-        let ube = UniversalByteLevel::default().add_prefix_space(false);
+    fn original_routes_each_character_by_its_utf8_length() {
+        let ube = UniversalByteLevel::default()
+            .with_alphabet(Alphabet::Original)
+            .add_prefix_space(false);
         assert_eq!(
             splits(&ube, "Hello 中 é😀"),
             vec![
@@ -350,7 +393,17 @@ mod tests {
 
     #[test]
     fn serialization_round_trips() {
-        let ube = UniversalByteLevel::default().add_prefix_space(false);
+        let compact = UniversalByteLevel::default().add_prefix_space(false);
+        let json = serde_json::to_string(&compact).unwrap();
+        assert_eq!(
+            json,
+            r#"{"type":"UniversalByteLevel384","add_prefix_space":false,"trim_offsets":true,"use_regex":true}"#
+        );
+        assert_eq!(
+            serde_json::from_str::<UniversalByteLevel>(&json).unwrap(),
+            compact
+        );
+        let ube = compact.with_alphabet(Alphabet::Original);
         let json = serde_json::to_string(&ube).unwrap();
         assert_eq!(
             json,

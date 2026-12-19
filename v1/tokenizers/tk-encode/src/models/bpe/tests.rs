@@ -410,7 +410,7 @@ fn byte_level_requires_full_byte_coverage() {
     );
 }
 
-/// How a universal byte-level vocabulary spells `text`: the byte-level alphabet for a character of
+/// How the original 512-symbol vocabulary spells `text`: the byte-level alphabet for a character of
 /// one or two UTF-8 bytes, U+E100 + byte for the UTF-16LE code units of a longer one.
 fn spelled(text: &str) -> String {
     let mut out = String::new();
@@ -446,6 +446,7 @@ fn universal_bpe(
         vocab,
         merges: m(merges),
         universal_byte_level: true,
+        ube_alphabet: crate::utils::universal_byte_level::Alphabet::Original,
         ..options
     })
 }
@@ -487,6 +488,7 @@ fn universal_byte_level_routes_each_character_by_its_utf8_length() {
 fn universal_byte_level_requires_all_512_atoms() {
     let pipeline = hello(BpeConfig {
         universal_byte_level: true,
+        ube_alphabet: crate::utils::universal_byte_level::Alphabet::Original,
         ..Default::default()
     });
     assert!(matches!(
@@ -499,6 +501,7 @@ fn universal_byte_level_requires_all_512_atoms() {
     let err = PipelineBPE::from_config(BpeConfig {
         vocab,
         universal_byte_level: true,
+        ube_alphabet: crate::utils::universal_byte_level::Alphabet::Original,
         ..Default::default()
     })
     .err()
@@ -556,5 +559,32 @@ fn universal_byte_level_keeps_its_alphabet_through_to_config() {
             pipeline_ids(&pipeline, text),
             "{text:?}"
         );
+    }
+}
+
+#[test]
+fn compact_ube_uses_only_ascii_and_utf16_atoms_in_both_merge_engines() {
+    use crate::utils::universal_byte_level::alphabet;
+    let vocab: Vocab = alphabet()
+        .enumerate()
+        .map(|(id, c)| (c.to_string(), id as u32))
+        .collect();
+    let config = BpeConfig {
+        vocab,
+        universal_byte_level: true,
+        ..Default::default()
+    };
+    let pipeline = PipelineBPE::from_config(config).unwrap();
+    let restored = PipelineBPE::from_config(pipeline.to_config().unwrap()).unwrap();
+    for n in [1, 64] {
+        assert_eq!(
+            pipeline_ids(&restored, &"Aé".repeat(n)),
+            [65, 128 + 0xe9, 128].repeat(n)
+        );
+    }
+    for missing in ["A", "\u{E1FF}"] {
+        let mut invalid = pipeline.to_config().unwrap();
+        invalid.vocab.remove(missing);
+        assert!(PipelineBPE::from_config(invalid).is_err());
     }
 }

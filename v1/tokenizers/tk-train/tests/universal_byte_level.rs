@@ -2,7 +2,7 @@
 // SPDX-License-Identifier: CC-BY-NC-SA-4.0
 
 //! A universal byte-level (UBE) tokenizer trained with `BpeTrainer`: the GPT-2 split, every piece
-//! spelled in the 512-symbol alphabet, and the result built as a `universal_byte_level` model.
+//! spelled in the 384-symbol alphabet, and the result built as a `universal_byte_level` model.
 //! `examples/train_universal_byte_level.rs` does the same from files.
 use std::collections::HashSet;
 
@@ -106,14 +106,14 @@ fn the_vocabulary_holds_every_atom_and_learns_merges() {
     let vocabulary = vocabulary(&tokenizer);
     assert!(alphabet().all(|atom| vocabulary.contains(&atom.to_string())));
     assert!(vocabulary.contains("<s>"));
-    assert!(vocabulary.len() > 513, "no merges were learned");
+    assert!(vocabulary.len() > 385, "no merges were learned");
 }
 
 #[test]
 fn before_any_merge_a_character_costs_its_routed_bytes() {
-    // 512 atoms and one special token leave no room for a merge.
-    let tokenizer = train(CORPUS, 513);
-    assert_eq!(vocabulary(&tokenizer).len(), 513);
+    // 384 atoms and one special token leave no room for a merge.
+    let tokenizer = train(CORPUS, 385);
+    assert_eq!(vocabulary(&tokenizer).len(), 385);
     for (text, atoms) in [
         ("A", 1),
         ("é", 2),
@@ -130,7 +130,7 @@ fn before_any_merge_a_character_costs_its_routed_bytes() {
 fn text_round_trips_through_the_written_json() {
     let json = tk_serialize::to_json(&train(CORPUS, 600)).unwrap();
     let value: serde_json::Value = serde_json::from_str(&json).unwrap();
-    assert_eq!(value["model"]["universal_byte_level"], true);
+    assert_eq!(value["model"]["universal_byte_level"], 384);
 
     let tokenizer = tk_serialize::from_json(&json).unwrap();
     let unseen = [
@@ -149,14 +149,14 @@ fn text_round_trips_through_the_written_json() {
 fn frequent_pairs_keep_their_merge_order() {
     let trainer = BpeTrainer::builder()
         .show_progress(false)
-        .vocab_size(514)
+        .vocab_size(386)
         .initial_alphabet(alphabet().collect::<HashSet<char>>())
         .build();
     let expected = vec![("a".into(), "b".into()), ("ab".into(), "c".into())];
     for count in [3, 3_000_000_000] {
         let words = [(spell("abc").into(), count)].into_iter().collect();
         let (vocab, merges, _) = trainer.do_train(&words).unwrap();
-        assert_eq!(vocab.len(), 514);
+        assert_eq!(vocab.len(), 386);
         assert_eq!(merges, expected);
     }
 }

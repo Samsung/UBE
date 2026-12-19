@@ -23,12 +23,10 @@ pub struct BpeConfig {
     /// entries are decoded to their raw bytes at load and every byte has to be an atom. Not a
     /// `model` field itself, but the writer needs it to spell the vocabulary.
     pub byte_level: bool,
-    /// The vocabulary is written in the 512-atom universal byte-level alphabet: a character of one
-    /// or two UTF-8 bytes is its bytes in the byte-level alphabet, a longer one the bytes of its
-    /// UTF-16LE code units at U+E100 + byte. The entries stay as written, every atom has to be in
-    /// the vocabulary, and it excludes `byte_level`. See
-    /// [`universal_byte_level`](crate::utils::universal_byte_level).
+    /// Enable universal byte-level encoding, mutually exclusive with `byte_level`.
     pub universal_byte_level: bool,
+    /// The routing rule when universal byte-level encoding is enabled.
+    pub ube_alphabet: universal_byte_level::Alphabet,
     /// The token to emit for a character with no vocabulary entry. Must itself be in the vocab.
     pub unk_token: Option<String>,
     /// Prefix carried by every subword that is not the first of its word (WordPiece's `"##"`).
@@ -60,6 +58,7 @@ impl Default for BpeConfig {
             merges: Merges::default(),
             byte_level: false,
             universal_byte_level: false,
+            ube_alphabet: Default::default(),
             unk_token: None,
             continuing_subword_prefix: None,
             end_of_word_suffix: None,
@@ -133,6 +132,10 @@ impl PipelineBPE {
             merges,
             byte_level,
             universal_byte_level: self.is_universal_byte_level(),
+            ube_alphabet: match &self.atoms {
+                Atoms::UniversalBytes { alphabet, .. } => *alphabet,
+                _ => Default::default(),
+            },
             unk_token,
             continuing_subword_prefix: self.affixes.as_ref().and_then(|a| affix(&a.prefix)),
             end_of_word_suffix: self.affixes.as_ref().and_then(|a| affix(&a.suffix)),
@@ -225,6 +228,7 @@ impl PipelineBPE {
             cache_capacity,
             byte_level,
             universal_byte_level,
+            ube_alphabet,
             ..
         } = config;
         if matches!(&dropout, Some(dropout) if *dropout > 0.0) {
@@ -286,11 +290,20 @@ impl PipelineBPE {
                     .ok_or_else(|| Error::UniversalAtomOutOfVocabulary(atom).into())
             };
             let (mut utf8, mut utf16) = ([0u32; 256], [0u32; 256]);
+            for (b, slot) in utf8.iter_mut().take(ube_alphabet.utf8_count()).enumerate() {
+                *slot = symbol(byte_level::BYTES_CHAR_LOOKUP[b])?;
+            }
             for b in 0u8..=255 {
-                utf8[b as usize] = symbol(byte_level::BYTES_CHAR_LOOKUP[b as usize])?;
                 utf16[b as usize] = symbol(universal_byte_level::utf16_atom_char(b))?;
             }
-            (vocab, Atoms::UniversalBytes { utf8, utf16 })
+            (
+                vocab,
+                Atoms::UniversalBytes {
+                    alphabet: ube_alphabet,
+                    utf8,
+                    utf16,
+                },
+            )
         } else {
             let vocab = BucketVocabStore::build(vocab.byte_content());
             let unk_token = if let Some(unk_str) = unk_token {

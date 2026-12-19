@@ -853,7 +853,7 @@ impl PipelineTokenizer {
     /// * **byte-level BPE** -- [`byte_level::transform_vocab`] already replaced every entry with
     ///   its decoded raw bytes when the model was built, so decoding is a concatenation of
     ///   borrowed slices. See [`Self::decode_byte_level`].
-    /// * **universal byte-level BPE** -- the store holds the entries spelled in the 512-atom
+    /// * **universal byte-level BPE** -- the store holds the entries spelled in the selected
     ///   alphabet, and a character's atoms can straddle tokens in either encoding, so decoding is
     ///   one two-buffer pass over that spelling.
     /// * **everything else** -- the store holds the token strings as written, so the configured
@@ -1889,6 +1889,7 @@ mod tests {
             vocab,
             merges: vec![("\u{E12D}".to_string(), "\u{E14E}".to_string())],
             universal_byte_level: true,
+            ube_alphabet: crate::utils::universal_byte_level::Alphabet::Original,
             ..BpeConfig::default()
         })
         .unwrap();

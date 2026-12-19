@@ -3,16 +3,13 @@
 
 //! The alphabet a universal byte-level (UBE) vocabulary is written in, and how it decodes.
 //!
-//! UBE is byte-level BPE that picks the encoding per character. A character of one or two UTF-8
-//! bytes contributes those bytes, spelled in the GPT-2 byte-level alphabet exactly as `byte_level`
-//! spells them. A character of three or four UTF-8 bytes contributes its UTF-16LE code units
-//! instead -- two bytes, or four for a surrogate pair -- and byte `b` of those is spelled
-//! `U+E100 + b`, in the Private Use Area. That is 512 atoms, and a merged token may mix both
-//! halves:
+//! By default ASCII uses 128 symbols of the GPT-2 map. Other characters contribute
+//! their UTF-16LE bytes at `U+E100 + byte`. The original 512-symbol map also uses
+//! the GPT-2 map for characters of two UTF-8 bytes. Both share a decoder.
 //!
 //! ```text
 //!   "A"   U+0041   UTF-8  41           ->  "A"
-//!   "é"   U+00E9   UTF-8  C3 A9        ->  "Ã" "©"
+//!   "é"   U+00E9   UTF-16LE  E9 00     ->  U+E1E9 U+E100
 //!   "中"  U+4E2D   UTF-16LE  2D 4E     ->  U+E12D U+E14E
 //!   "😀"  U+1F600  UTF-16LE  3D D8 00 DE  ->  U+E13D U+E1D8 U+E100 U+E1DE
 //! ```
@@ -52,39 +49,69 @@ pub fn char_to_atom(c: char) -> Option<Atom> {
     (offset < 256).then_some(Atom::Utf16(offset as u8))
 }
 
-/// Whether `c` is written as UTF-16LE code units rather than as UTF-8 bytes.
-#[inline(always)]
-pub fn routes_to_utf16(c: char) -> bool {
-    c.len_utf8() > 2
+/// Selects both the required vocabulary atoms and how text is routed to them.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Alphabet {
+    #[default]
+    Compact,
+    Original,
 }
 
-/// The 512 characters of the alphabet: the 256 byte-level characters, which spell UTF-8 bytes,
-/// then `U+E100..=U+E1FF`, which spell UTF-16LE bytes.
-pub fn alphabet() -> impl Iterator<Item = char> {
-    BYTES_CHAR_LOOKUP
-        .iter()
-        .copied()
-        .chain((0..=255u8).map(utf16_atom_char))
-}
-
-/// `text` written in the alphabet, one character at a time: a character of one or two UTF-8
-/// bytes as those bytes, a longer one as the bytes of its UTF-16LE code units.
-pub fn spell(text: &str) -> String {
-    let mut out = String::with_capacity(text.len() * 2);
-    for c in text.chars() {
-        if routes_to_utf16(c) {
-            for unit in c.encode_utf16(&mut [0; 2]) {
-                out.extend(unit.to_le_bytes().map(utf16_atom_char));
-            }
-        } else {
-            out.extend(
-                c.encode_utf8(&mut [0; 4])
-                    .bytes()
-                    .map(|b| BYTES_CHAR_LOOKUP[b as usize]),
-            );
+impl Alphabet {
+    pub(crate) fn utf8_count(self) -> usize {
+        match self {
+            Self::Compact => 128,
+            Self::Original => 256,
         }
     }
-    out
+
+    #[inline]
+    pub fn routes_to_utf16(self, c: char) -> bool {
+        match self {
+            Self::Compact => !c.is_ascii(),
+            Self::Original => c.len_utf8() > 2,
+        }
+    }
+
+    pub fn symbols(self) -> impl Iterator<Item = char> {
+        BYTES_CHAR_LOOKUP[..self.utf8_count()]
+            .iter()
+            .copied()
+            .chain((0..=255u8).map(utf16_atom_char))
+    }
+
+    pub fn spell(self, text: &str) -> String {
+        let mut out = String::with_capacity(text.len() * 2);
+        for c in text.chars() {
+            if self.routes_to_utf16(c) {
+                for unit in c.encode_utf16(&mut [0; 2]) {
+                    out.extend(unit.to_le_bytes().map(utf16_atom_char));
+                }
+            } else {
+                out.extend(
+                    c.encode_utf8(&mut [0; 4])
+                        .bytes()
+                        .map(|b| BYTES_CHAR_LOOKUP[b as usize]),
+                );
+            }
+        }
+        out
+    }
+}
+
+/// Whether the default 384-symbol map writes `c` using UTF-16LE.
+pub fn routes_to_utf16(c: char) -> bool {
+    Alphabet::default().routes_to_utf16(c)
+}
+
+/// The default 128 ASCII atoms followed by the 256 UTF-16LE byte atoms.
+pub fn alphabet() -> impl Iterator<Item = char> {
+    Alphabet::default().symbols()
+}
+
+/// Spell text with the default 384-symbol alphabet.
+pub fn spell(text: &str) -> String {
+    Alphabet::default().spell(text)
 }
 
 /// Turns a stream of alphabet characters back into text, with one buffer per half.
@@ -200,7 +227,7 @@ mod tests {
     #[test]
     fn the_alphabet_is_the_utf8_half_then_the_utf16_half() {
         let atoms: Vec<Atom> = alphabet().map(|c| char_to_atom(c).unwrap()).collect();
-        let expected: Vec<Atom> = (0..=255u8)
+        let expected: Vec<Atom> = (0..=127u8)
             .map(Atom::Utf8)
             .chain((0..=255u8).map(Atom::Utf16))
             .collect();
@@ -214,8 +241,11 @@ mod tests {
     }
 
     #[test]
-    fn routing_follows_the_utf8_length() {
-        assert_eq!(spell("A é"), "AĠÃ©");
+    fn routing_uses_the_selected_alphabet() {
+        assert_eq!(alphabet().count(), 384);
+        assert_eq!(Alphabet::Original.symbols().count(), 512);
+        assert_eq!(Alphabet::Original.spell("A é"), "AĠÃ©");
+        assert_eq!(spell("A é"), "AĠ\u{E1E9}\u{E100}");
         assert_eq!(spell("中"), "\u{E12D}\u{E14E}");
         assert_eq!(spell("😀"), "\u{E13D}\u{E1D8}\u{E100}\u{E1DE}");
     }
